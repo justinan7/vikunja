@@ -139,6 +139,58 @@ func InitEvents() (err error) {
 	return router.Run(context.Background())
 }
 
+// InitEventsForTesting sets up the event system like InitEvents but accepts a
+// context so the watermill router can be shut down cleanly in tests.
+func InitEventsForTesting(ctx context.Context) (err error) {
+	logger := log.NewWatermillLogger(config.LogEnabled.GetBool(), config.LogEvents.GetString(), config.LogEventsLevel.GetString(), config.LogFormat.GetString())
+
+	router, err := message.NewRouter(
+		message.RouterConfig{},
+		logger,
+	)
+	if err != nil {
+		return err
+	}
+
+	pubsub = gochannel.NewGoChannel(
+		gochannel.Config{
+			OutputChannelBuffer: 1024,
+		},
+		logger,
+	)
+
+	// No prometheus metrics in tests — avoids duplicate registration panics
+	// No poison queue — keep test output clean, let errors surface directly
+
+	handlerTracker := func(h message.HandlerFunc) message.HandlerFunc {
+		return func(msg *message.Message) ([]*message.Message, error) {
+			activeHandlers.Add(1)
+			defer activeHandlers.Done()
+			return h(msg)
+		}
+	}
+
+	router.AddMiddleware(
+		handlerTracker,
+		middleware.Retry{
+			MaxRetries:      3,
+			InitialInterval: time.Millisecond * 50,
+			MaxInterval:     time.Second,
+			Multiplier:      2,
+			Logger:          logger,
+		}.Middleware,
+		middleware.Recoverer,
+	)
+
+	for topic, funcs := range listeners {
+		for _, handler := range funcs {
+			router.AddConsumerHandler(topic+"."+handler.Name(), topic, pubsub, handler.Handle)
+		}
+	}
+
+	return router.Run(ctx)
+}
+
 // Dispatch dispatches an event
 func Dispatch(event Event) error {
 	if isUnderTest {
