@@ -65,7 +65,7 @@ func setupE2ETestEnv(ctx context.Context) (e *echo.Echo, err error) {
 
 	files.InitTests()
 	user.InitTests()
-	models.SetupTests()
+	models.SetupTests() //nolint:contextcheck
 	// user.InitTests() and models.SetupTests() call events.Fake() which
 	// prevents real event dispatch. Undo that so events flow through watermill.
 	events.Unfake()
@@ -91,8 +91,8 @@ func setupE2ETestEnv(ctx context.Context) (e *echo.Echo, err error) {
 	// Give the router time to start accepting messages
 	time.Sleep(200 * time.Millisecond)
 
-	e = routes.NewEcho()
-	routes.RegisterRoutes(e)
+	e = routes.NewEcho()     //nolint:contextcheck
+	routes.RegisterRoutes(e) //nolint:contextcheck
 	return
 }
 
